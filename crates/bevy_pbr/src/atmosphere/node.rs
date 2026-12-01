@@ -144,6 +144,8 @@ pub fn atmosphere_luts(
     pass_span.end(&mut luts_pass);
 }
 
+// MPS: with screen-space reflections in the schedule this pass also runs before the transmissive pass (the SSR
+// pass is ordered after it and before the transmissive one), so transmission samples a frame that has the sky.
 pub fn render_sky(
     view: ViewQuery<(
         &ExtractedCamera,
