@@ -50,9 +50,9 @@ use bevy_utils::{once, prelude::default};
 use tracing::info;
 
 use crate::{
-    binding_arrays_are_usable, deferred::deferred_lighting, main_transmissive_pass_3d, Bluenoise,
-    MeshPipelineSystems, MeshPipelineViewLayoutKey, MeshPipelineViewLayouts, MeshViewBindGroup,
-    ViewKeyCache,
+    atmosphere::node::render_sky, binding_arrays_are_usable, deferred::deferred_lighting,
+    main_transmissive_pass_3d, Bluenoise, MeshPipelineSystems, MeshPipelineViewLayoutKey,
+    MeshPipelineViewLayouts, MeshViewBindGroup, ViewKeyCache,
 };
 
 /// Enables screen-space reflections for a camera.
@@ -333,9 +333,11 @@ impl Plugin for ScreenSpaceReflectionsPlugin {
                         .before(main_opaque_pass_3d)
                         .in_set(Core3dSystems::MainPass),
                     // MPS: the forward mode reflects the shaded opaque frame, before transmission and
-                    // transparency; TAA, bloom and tonemapping follow.
+                    // transparency; TAA, bloom and tonemapping follow. The sky draws into the same frame
+                    // and is reflected too, so the pass runs after it.
                     forward_screen_space_reflections
                         .after(main_opaque_pass_3d)
+                        .after(render_sky)
                         .before(main_transmissive_pass_3d)
                         .before(main_transparent_pass_3d)
                         .in_set(Core3dSystems::MainPass),
