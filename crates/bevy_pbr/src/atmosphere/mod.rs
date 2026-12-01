@@ -73,6 +73,7 @@ use bevy_render::{
 use bevy_transform::components::GlobalTransform;
 
 use bevy_shader::load_shader_library;
+pub use environment::AtmosphereProbePipeline;
 use environment::{
     atmosphere_environment, init_atmosphere_probe_layout, init_atmosphere_probe_pipeline,
     on_insert_atmosphere_environment_map_light, on_remove_atmosphere_environment_map_light,
