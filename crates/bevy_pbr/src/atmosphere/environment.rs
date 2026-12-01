@@ -62,6 +62,8 @@ pub struct AtmosphereProbeLayouts {
     pub environment: BindGroupLayoutDescriptor,
 }
 
+/// The compute pipeline that writes the atmosphere into the cube map of an [`AtmosphereEnvironmentMapLight`].
+/// Check it with `PipelineCache::get_compute_pipeline` to know whether the map can be written yet.
 #[derive(Resource)]
 pub struct AtmosphereProbePipeline {
     pub environment: CachedComputePipelineId,

@@ -396,6 +396,15 @@ pub struct RenderEnvironmentMap {
     pub generate_diffuse: bool,
 }
 
+/// Render-world marker for an entity with a [`RenderEnvironmentMap`]: [`downsampling_system`] and
+/// [`filtering_system`] skip it, so its maps keep their last contents instead of being filtered again every frame.
+/// Without it, nothing changes: every generated map is filtered every frame.
+///
+/// Insert it once the source is known to be unchanged (a sky that has settled) and remove it when the source changes.
+/// Bind groups are still prepared every frame, so removing the marker resumes filtering on the next frame.
+#[derive(Component, Default, Clone, Copy, Debug)]
+pub struct SkipEnvironmentMapFiltering;
+
 #[derive(Component)]
 pub struct IntermediateTextures {
     pub environment_map: CachedTexture,
@@ -754,7 +763,10 @@ fn create_placeholder_storage_view(render_device: &RenderDevice) -> TextureView 
 }
 
 pub fn downsampling_system(
-    query: Query<(&GeneratorBindGroups, &RenderEnvironmentMap)>,
+    query: Query<
+        (&GeneratorBindGroups, &RenderEnvironmentMap),
+        Without<SkipEnvironmentMapFiltering>,
+    >,
     pipeline_cache: Res<PipelineCache>,
     pipelines: Option<Res<GeneratorPipelines>>,
     mut ctx: RenderContext,
@@ -854,7 +866,10 @@ pub fn downsampling_system(
 }
 
 pub fn filtering_system(
-    query: Query<(&GeneratorBindGroups, &RenderEnvironmentMap)>,
+    query: Query<
+        (&GeneratorBindGroups, &RenderEnvironmentMap),
+        Without<SkipEnvironmentMapFiltering>,
+    >,
     pipeline_cache: Res<PipelineCache>,
     pipelines: Option<Res<GeneratorPipelines>>,
     mut ctx: RenderContext,
