@@ -79,6 +79,10 @@ pub use directional_light::{
 };
 mod rect_light;
 pub use rect_light::RectLight;
+#[cfg(feature = "shadow_reach")]
+mod shadow_reach;
+#[cfg(feature = "shadow_reach")]
+pub use shadow_reach::ShadowReach;
 mod shadow_cache;
 pub use shadow_cache::{
     classify_shadow_casters, invalidate_shadow_caches, point_light_face_clip_from_world,
@@ -462,6 +466,11 @@ pub fn check_dir_light_mesh_visibility(
         Local<u32>,
         Local<Vec<Entity>>,
     ),
+    // MPS: the lights with `ShadowReach` and the views' transforms.
+    #[cfg(feature = "shadow_reach")] (reach_lights, reach_views): (
+        Query<(&ShadowReach, &CascadeShadowConfig), With<DirectionalLight>>,
+        Query<&GlobalTransform, With<Camera>>,
+    ),
 ) {
     let visible_entity_ranges = visible_entity_ranges.as_deref();
     *frame = frame.wrapping_add(1);
@@ -628,6 +637,23 @@ pub fn check_dir_light_mesh_visibility(
                 _ => None,
             };
 
+            // MPS: this view's receiver ranges per cascade when the light has
+            // `ShadowReach` (see `shadow_reach`).
+            #[cfg(feature = "shadow_reach")]
+            let reach = reach_lights
+                .get(light_entity)
+                .ok()
+                .and_then(|(reach, config)| {
+                    shadow_reach::ShadowReachView::new(
+                        reach,
+                        directional_light.shadow_normal_bias,
+                        light_transform,
+                        config,
+                        cascades.cascades.get(view)?,
+                        reach_views.get(*view).ok()?,
+                    )
+                });
+
             // Resize any per-thread buffer left at a stale state from a prior frame.
             // Threads receiving no work this frame won't run the `init` closure from `par_iter`, and without this
             // their buffer might be indexed out-of-bounds during collection if the number of cascades has increased.
@@ -681,6 +707,14 @@ pub fn check_dir_light_mesh_visibility(
                     }
 
                     let representation = representation.copied();
+                    // MPS: the caster's bounding sphere for `ShadowReach`.
+                    #[cfg(feature = "shadow_reach")]
+                    let sphere = match (&reach, &maybe_aabb, maybe_transform) {
+                        (Some(_), Some(aabb), Some(transform)) if !has_no_frustum_culling => Some(
+                            shadow_reach::ShadowReachView::sphere(aabb, &transform.affine()),
+                        ),
+                        _ => None,
+                    };
                     let mut visible = false;
                     for (index, frustum_visible_entities) in
                         view_visible_entities_local_queue.iter_mut().enumerate()
@@ -706,6 +740,17 @@ pub fn check_dir_light_mesh_visibility(
                                 false,
                                 true,
                             )
+                        {
+                            continue;
+                        }
+                        // MPS: no receiver that samples this cascade can get
+                        // the caster's shadow. Not for a cached far
+                        // cascade's settled casters: its static layer
+                        // outlives the camera's orientation.
+                        #[cfg(feature = "shadow_reach")]
+                        if let (Some(reach), Some(sphere)) = (&reach, sphere)
+                            && !(far.is_some() && is_static)
+                            && !reach.reaches(index, sphere)
                         {
                             continue;
                         }

@@ -41,6 +41,8 @@ smallvec = { version = "1", default-features = false }
 [features]
 default = []
 experimental_pbr_pcss = []
+# MPS: shadow-reach culling of directional cascades (`ShadowReach`); fork-only, off by default.
+shadow_reach = []
 webgl = []
 webgpu = []
 
