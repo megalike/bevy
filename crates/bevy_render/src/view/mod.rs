@@ -176,6 +176,7 @@ impl Plugin for ViewPlugin {
             .add_plugins((
                 ExtractComponentPlugin::<Msaa>::default(),
                 ExtractComponentPlugin::<OcclusionCulling>::default(),
+                ExtractComponentPlugin::<GpuDrawCountViewOffset>::default(),
                 RenderVisibilityRangePlugin,
             ));
 
@@ -696,6 +697,17 @@ impl ColorGrading {
 #[derive(Default, Resource, Debug)]
 pub struct RenderShadowLodOrigin(pub Vec3);
 
+/// A per-view offset added to the word of every instance-mode `GpuDrawCount`
+/// entity (and to its mesh tag) when this view draws it, so one entity can
+/// read a different GPU-written count in each view (for example the camera
+/// and each shadow cascade). Put it on a camera; shadow cascade views take
+/// theirs from `GpuDrawCountCascadeOffsets` on the directional light. Views
+/// without it use `0`, which is the plain `GpuDrawCount` behavior.
+#[derive(Component, ExtractComponent, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
+#[reflect(Component, Default, Clone)]
+#[extract_app(RenderApp)]
+pub struct GpuDrawCountViewOffset(pub u32);
+
 #[derive(Clone, ShaderType)]
 pub struct ViewUniform {
     pub clip_from_world: Mat4,
@@ -756,6 +768,8 @@ pub struct ViewUniform {
     pub color_grading: ColorGradingUniform,
     pub mip_bias: f32,
     pub frame_count: u32,
+    /// The view's [`GpuDrawCountViewOffset`] (`0` without one).
+    pub gpu_draw_count_offset: u32,
 }
 
 #[derive(Resource)]
@@ -1186,6 +1200,7 @@ pub fn prepare_view_uniforms(
         Option<&TemporalJitter>,
         Option<&MipBias>,
         Option<&MainPassResolutionOverride>,
+        Option<&GpuDrawCountViewOffset>,
     )>,
     frame_count: Res<FrameCount>,
     shadow_lod_origin: Option<Res<RenderShadowLodOrigin>>,
@@ -1207,6 +1222,7 @@ pub fn prepare_view_uniforms(
         temporal_jitter,
         mip_bias,
         resolution_override,
+        gpu_draw_count_offset,
     ) in &views
     {
         let viewport = extracted_view.viewport.as_vec4();
@@ -1270,7 +1286,7 @@ pub fn prepare_view_uniforms(
                     .auxiliary_entity
                     .and_then(|entity| views.get(*entity).ok())
                 {
-                    Some((_, _, camera_view, _, _, _, _)) => {
+                    Some((_, _, camera_view, _, _, _, _, _)) => {
                         camera_view.world_from_view.translation()
                     }
                     None => shadow_lod_origin.0,
@@ -1298,6 +1314,7 @@ pub fn prepare_view_uniforms(
                 color_grading: extracted_view.color_grading.clone().into(),
                 mip_bias: mip_bias.unwrap_or(&MipBias(0.0)).0,
                 frame_count: frame_count.0,
+                gpu_draw_count_offset: gpu_draw_count_offset.map_or(0, |offset| offset.0),
             }),
         };
 

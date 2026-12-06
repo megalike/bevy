@@ -96,6 +96,8 @@ struct View {
     color_grading: ColorGrading,
     mip_bias: f32,
     frame_count: u32,
+    /// `GpuDrawCountViewOffset` (bevy_pbr's instance-mode `GpuDrawCount`).
+    gpu_draw_count_offset: u32,
 };
 
 // -----------------

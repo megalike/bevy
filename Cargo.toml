@@ -3345,6 +3345,17 @@ category = "Shaders"
 wasm = false
 
 [[example]]
+name = "gpu_draw_count"
+path = "examples/3d/gpu_draw_count.rs"
+doc-scrape-examples = true
+
+[package.metadata.example.gpu_draw_count]
+name = "GPU Draw Count"
+description = "Draws a GPU-chosen part of a mesh in every pass with GpuDrawCount"
+category = "3D Rendering"
+wasm = false
+
+[[example]]
 name = "gpu_readback"
 path = "examples/shader/gpu_readback.rs"
 doc-scrape-examples = true

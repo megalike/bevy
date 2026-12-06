@@ -1,4 +1,5 @@
 mod fog;
+mod gpu_draw_count;
 mod gpu_preprocess;
 mod light;
 pub(crate) mod mesh;
@@ -10,6 +11,7 @@ mod shadow_cache_audit;
 pub(crate) mod skin;
 
 pub use fog::*;
+pub use gpu_draw_count::*;
 pub use gpu_preprocess::*;
 pub use light::*;
 pub use mesh::*;

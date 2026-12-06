@@ -646,7 +646,10 @@ pub struct MeshInputUniform {
     /// If the mesh has no morph targets, this is `u32::MAX`.
     pub morph_descriptor_index: u32,
     pub metadata_index: u32,
-    pub pad1: u32,
+    /// `0` if this mesh instance draws its whole mesh; otherwise `1 +` the
+    /// word of its [`GpuDrawCount`] in the
+    /// [`GpuDrawCountBuffer`](crate::GpuDrawCountBuffer).
+    pub gpu_draw_count: u32,
     pub pad2: u32,
     pub pad3: u32,
 }
@@ -1076,6 +1079,8 @@ pub struct RenderMeshInstanceGpuBuilder {
     pub render_layers: Option<RenderLayers>,
     /// Various flags.
     pub mesh_flags: MeshFlags,
+    /// `0`, or `1 +` the word of this mesh instance's [`GpuDrawCount`].
+    pub gpu_draw_count: u32,
 }
 
 /// The per-thread queues used during [`extract_meshes_for_gpu_building`].
@@ -1583,6 +1588,7 @@ impl RenderMeshInstanceGpuBuilder {
             tag: self.shared.tag,
             morph_descriptor_index,
             metadata_index,
+            gpu_draw_count: self.gpu_draw_count,
             ..Default::default()
         };
 
@@ -1997,6 +2003,7 @@ type GpuMeshExtractionQuery = (
     ),
     Option<Read<VisibilityRange>>,
     Option<Read<RenderLayers>>,
+    Option<Read<GpuDrawCount>>,
 );
 
 /// Extracts meshes from the main world to thread-local buffers in the render
@@ -2030,6 +2037,7 @@ pub fn extract_meshes_for_gpu_building(
                     Changed<NoAutomaticBatching>,
                     Changed<NoCpuCulling>,
                     Changed<StaticShadowCaster>,
+                    Changed<GpuDrawCount>,
                 )>,
                 Changed<VisibilityRange>,
                 Changed<SkinnedMesh>,
@@ -2052,6 +2060,7 @@ pub fn extract_meshes_for_gpu_building(
         mut removed_skinned_mesh_query,
         mut removed_render_layers_query,
         mut removed_static_shadow_caster_query,
+        mut removed_gpu_draw_count_query,
     ): (
         Extract<RemovedComponents<PreviousGlobalTransform>>,
         Extract<RemovedComponents<Lightmap>>,
@@ -2067,6 +2076,7 @@ pub fn extract_meshes_for_gpu_building(
         Extract<RemovedComponents<SkinnedMesh>>,
         Extract<RemovedComponents<RenderLayers>>,
         Extract<RemovedComponents<StaticShadowCaster>>,
+        Extract<RemovedComponents<GpuDrawCount>>,
     ),
     all_meshes_query: Extract<Query<GpuMeshExtractionQuery>>,
     mut removed_meshes_query: Extract<RemovedComponents<Mesh3d>>,
@@ -2108,7 +2118,8 @@ pub fn extract_meshes_for_gpu_building(
             .chain(removed_visibility_range_query.read())
             .chain(removed_skinned_mesh_query.read())
             .chain(removed_render_layers_query.read())
-            .chain(removed_static_shadow_caster_query.read()),
+            .chain(removed_static_shadow_caster_query.read())
+            .chain(removed_gpu_draw_count_query.read()),
     );
 
     // We have to skip the meshes in the potential reextraction set if we
@@ -2219,6 +2230,7 @@ fn extract_mesh_for_gpu_building(
         ),
         visibility_range,
         render_layers,
+        gpu_draw_count,
     ): <GpuMeshExtractionQuery as QueryData>::Item<'_, '_>,
     render_visibility_ranges: &RenderVisibilityRanges,
     render_mesh_instances: &RenderMeshInstancesGpu,
@@ -2288,6 +2300,7 @@ fn extract_mesh_for_gpu_building(
         mesh_flags,
         previous_input_index,
         render_layers: render_layers.cloned(),
+        gpu_draw_count: gpu_draw_count.map_or(0, |count| count.word.saturating_add(1)),
     };
 
     // Push that data onto the queue.
@@ -3165,6 +3178,7 @@ impl GetFullBatchData for MeshPipeline {
             mesh_index: 0,
             early_instance_count: 0,
             late_instance_count: 0,
+            gpu_draw_count_offset: 0,
         };
 
         if indexed {

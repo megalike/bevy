@@ -1292,9 +1292,10 @@ pub fn prepare_lights(
         Query<&mut DirectionalLightViewEntities>,
     ),
     sorted_cameras: Res<SortedCameras>,
-    (gpu_preprocessing_support, decals): (
+    (gpu_preprocessing_support, decals, gpu_draw_count_cascade_offsets): (
         Res<GpuPreprocessingSupport>,
         Option<Res<RenderClusteredDecals>>,
+        Query<&GpuDrawCountCascadeOffsets>,
     ),
     (existing_shadow_views, mut light_key_cache, mut specialized_shadow_material_pipeline_cache): (
         Query<&ShadowView>,
@@ -2476,6 +2477,11 @@ pub fn prepare_lights(
                         cascade_index,
                     },
                     (*light_render_layers).clone(),
+                    GpuDrawCountViewOffset(
+                        gpu_draw_count_cascade_offsets
+                            .get(*light_entity)
+                            .map_or(0, |offsets| offsets.0[cascade_index.min(3)]),
+                    ),
                 ));
 
                 if !matches!(gpu_preprocessing_mode, GpuPreprocessingMode::Culling) {

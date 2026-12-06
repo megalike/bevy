@@ -16,6 +16,14 @@ import bevy_render::occlusion_culling::mesh_preprocess_types::{
     MeshInput
 };
 
+/// `GPU_INSTANCE_SHIFT` in `gpu_draw_count.rs`: the instance mode's
+/// `first_instance` is `base << GPU_INSTANCE_SHIFT`.
+const GPU_INSTANCE_SHIFT: u32 = 16u;
+/// The instance mode's largest instance count (`GPU_INSTANCE_MASK`).
+const GPU_INSTANCE_MASK: u32 = 0xffffu;
+/// The largest base output index the instance mode can shift.
+const GPU_INSTANCE_MAX_BASE: u32 = 0xffffu;
+
 /// Specifies the batches that this shader invocation is to process.
 struct IndirectParametersBuildJob {
     /// The first batch index that this shader invocation should process
@@ -34,6 +42,11 @@ struct IndirectParametersBuildJob {
 /// The `mesh_preprocess.wesl` shader emits these.
 @group(0) @binding(1) var<storage> indirect_parameters_metadata:
     array<IndirectParametersMetadata>;
+
+/// Draw counts that the application's own GPU passes write, one `u32` per
+/// word. A mesh instance with a `GpuDrawCount` draws
+/// `min(mesh count, gpu_draw_counts[word])` indices (or vertices).
+@group(0) @binding(2) var<storage> gpu_draw_counts: array<u32>;
 
 /// Information about each batch set.
 ///
@@ -84,11 +97,43 @@ fn main(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
     // phase, we draw only the late meshes. If in the main phase, draw all the
     // meshes.
 @if(EARLY_PHASE)
-    let instance_count = early_instance_count;
+    var instance_count = early_instance_count;
 @elif(LATE_PHASE)
-    let instance_count = late_instance_count;
+    var instance_count = late_instance_count;
 @else   // LATE_PHASE
-    let instance_count = early_instance_count + late_instance_count;
+    var instance_count = early_instance_count + late_instance_count;
+
+    // The mesh's GPU draw count word, if it has one: bit 31 selects the
+    // instance mode, the low bits are `1 +` the word (`0` = none). See
+    // `GpuDrawCount`.
+    let gpu_draw_count = current_input[mesh_index].gpu_draw_count;
+    let gpu_instances = (gpu_draw_count & 0x80000000u) != 0u;
+    // The instance mode reads the word plus the view's offset
+    // (`GpuDrawCountViewOffset`), so one entity has a count per view.
+    var gpu_draw_word = gpu_draw_count & 0x7fffffffu;
+    if (gpu_instances && gpu_draw_word != 0u) {
+        gpu_draw_word += indirect_parameters_metadata[instance_index].gpu_draw_count_offset;
+    }
+    let has_gpu_draw_word =
+        gpu_draw_word != 0u && gpu_draw_word - 1u < arrayLength(&gpu_draw_counts);
+
+    // In the instance mode the entity (0 or 1 instance after culling) draws
+    // `counts[word]` instances, and the draw's first instance is shifted so the
+    // vertex stage can split `instance_index` into the entity's mesh uniform
+    // (high bits) and the instance's own index (low bits).
+@if(LATE_PHASE)
+    var first_instance = base_output_index + early_instance_count;
+@else   // LATE_PHASE
+    var first_instance = base_output_index;
+    if (gpu_instances && has_gpu_draw_word) {
+        if (first_instance > GPU_INSTANCE_MAX_BASE) {
+            instance_count = 0u;
+        } else {
+            instance_count = instance_count *
+                min(gpu_draw_counts[gpu_draw_word - 1u], GPU_INSTANCE_MASK);
+        }
+        first_instance = first_instance << GPU_INSTANCE_SHIFT;
+    }
 
     var indirect_parameters_index = instance_index;
 
@@ -122,24 +167,28 @@ fn main(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
 
     indirect_parameters[indirect_parameters_index].instance_count = instance_count;
 
-@if(LATE_PHASE)
-    // The late mesh instances are stored after the early mesh instances, so we
-    // offset the output index by the number of early mesh instances.
-    indirect_parameters[indirect_parameters_index].first_instance =
-        base_output_index + early_instance_count;
-@else   // LATE_PHASE
-    indirect_parameters[indirect_parameters_index].first_instance = base_output_index;
+    // The late mesh instances are stored after the early mesh instances, so
+    // `first_instance` above offsets the output index by the number of early
+    // mesh instances in the late phase.
+    indirect_parameters[indirect_parameters_index].first_instance = first_instance;
 
     indirect_parameters[indirect_parameters_index].base_vertex =
         current_input[mesh_index].first_vertex_index;
 
+    // The mesh's index (or vertex) count, capped by its GPU-written draw
+    // count if it has one. Such meshes are never batched with others
+    // (`GpuDrawCount` requires `NoAutomaticBatching`), so the cap applies to
+    // this entity alone.
+    var index_count = current_input[mesh_index].index_count;
+    if (has_gpu_draw_word && !gpu_instances) {
+        index_count = min(index_count, gpu_draw_counts[gpu_draw_word - 1u]);
+    }
+
 @if(INDEXED)
-    indirect_parameters[indirect_parameters_index].index_count =
-        current_input[mesh_index].index_count;
+    indirect_parameters[indirect_parameters_index].index_count = index_count;
 @if(INDEXED)
     indirect_parameters[indirect_parameters_index].first_index =
         current_input[mesh_index].first_index_index;
 @if(!INDEXED)
-    indirect_parameters[indirect_parameters_index].vertex_count =
-        current_input[mesh_index].index_count;
+    indirect_parameters[indirect_parameters_index].vertex_count = index_count;
 }

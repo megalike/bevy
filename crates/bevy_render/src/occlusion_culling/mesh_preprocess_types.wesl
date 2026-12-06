@@ -26,7 +26,11 @@ struct MeshInput {
     ///
     /// If the mesh has no morph targets, this is `u32::MAX`.
     morph_descriptor_index: u32,
-    metadata_index: u32
+    metadata_index: u32,
+    /// `0` if this mesh instance draws its whole mesh; otherwise `1 +` the
+    /// index of the word in the GPU draw count buffer that caps its index
+    /// (or vertex) count. See `GpuDrawCount`.
+    gpu_draw_count: u32,
 }
 
 /// Per-mesh-instance data that we retain from the previous frame.
@@ -105,6 +109,10 @@ struct IndirectParametersMetadata {
     /// is in use.
     @if(!WRITE_INDIRECT_PARAMETERS_METADATA)
     late_instance_count: u32,
+
+    /// The view's `GpuDrawCountViewOffset`; the mesh preprocessing shader
+    /// writes it with `mesh_index`.
+    gpu_draw_count_offset: u32,
 }
 
 struct IndirectBatchSet {
