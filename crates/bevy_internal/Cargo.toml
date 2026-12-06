@@ -189,6 +189,9 @@ pbr_anisotropy_texture = [
 # Percentage-closer soft shadows
 experimental_pbr_pcss = ["bevy_pbr?/experimental_pbr_pcss"]
 
+# MPS: shadow-reach culling of directional cascades (fork-only)
+shadow_reach = ["bevy_light?/shadow_reach"]
+
 # Specular textures in `StandardMaterial`:
 pbr_specular_textures = [
   "bevy_pbr?/pbr_specular_textures",
