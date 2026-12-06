@@ -596,6 +596,7 @@ impl GetFullBatchData for Mesh2dPipeline {
             mesh_index: 0,
             early_instance_count: 0,
             late_instance_count: 0,
+            gpu_draw_count_offset: 0,
         };
 
         if indexed {

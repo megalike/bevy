@@ -75,8 +75,8 @@ use smallvec::{smallvec, SmallVec};
 use tracing::warn;
 
 use crate::{
-    LightEntity, MeshCullingData, MeshCullingDataBuffer, MeshInputUniform, MeshUniform,
-    PreviousMeshInputUniform,
+    GpuDrawCountBuffer, LightEntity, MeshCullingData, MeshCullingDataBuffer, MeshInputUniform,
+    MeshUniform, PreviousMeshInputUniform,
 };
 
 use super::{ShadowView, ViewLightEntities};
@@ -497,6 +497,9 @@ impl Plugin for GpuMeshPreprocessPlugin {
         embedded_asset!(app, "build_indirect_params.wesl");
         embedded_asset!(app, "unpack_bins.wesl");
         embedded_asset!(app, "allocate_uniforms.wesl");
+        app.add_plugins(bevy_render::extract_component::ExtractComponentPlugin::<
+            crate::GpuDrawCountCascadeOffsets,
+        >::default());
     }
 
     fn finish(&self, app: &mut App) {
@@ -515,6 +518,7 @@ impl Plugin for GpuMeshPreprocessPlugin {
             .init_gpu_resource::<BinUnpackingBindGroups>()
             .init_gpu_resource::<UniformAllocationBindGroups>()
             .init_gpu_resource::<PreprocessPipelines>()
+            .init_gpu_resource::<GpuDrawCountBuffer>()
             .init_gpu_resource::<SpecializedComputePipelines<PreprocessPipeline>>()
             .init_gpu_resource::<SpecializedComputePipelines<ResetIndirectBatchSetsPipeline>>()
             .init_gpu_resource::<SpecializedComputePipelines<BuildIndirectParametersPipeline>>()
@@ -1707,6 +1711,8 @@ fn build_indirect_params_bind_group_layout_entries() -> DynamicBindGroupLayoutEn
                 1,
                 storage_buffer_read_only::<IndirectParametersMetadata>(false),
             ),
+            // @group(0) @binding(2) var<storage> gpu_draw_counts: array<u32>;
+            (2, storage_buffer_read_only::<u32>(false)),
             // @group(0) @binding(3) var<storage, read_write>
             // indirect_batch_sets: array<IndirectBatchSet>;
             (3, storage_buffer::<IndirectBatchSet>(false)),
@@ -2193,7 +2199,10 @@ pub fn prepare_preprocess_bind_groups(
     pipeline_cache: Res<PipelineCache>,
     batched_instance_buffers: Res<BatchedInstanceBuffers<MeshUniform, MeshInputUniform>>,
     indirect_parameters_buffers: Res<IndirectParametersBuffers>,
-    indirect_parameters_build_jobs: Res<IndirectParametersBuildJobs>,
+    (indirect_parameters_build_jobs, gpu_draw_count_buffer): (
+        Res<IndirectParametersBuildJobs>,
+        Res<GpuDrawCountBuffer>,
+    ),
     scene_unpacking_buffers: Res<SceneUnpackingBuffers>,
     mesh_culling_data_buffer: Res<MeshCullingDataBuffer>,
     visibility_ranges: Res<RenderVisibilityRanges>,
@@ -2327,6 +2336,7 @@ pub fn prepare_preprocess_bind_groups(
             &pipeline_cache,
             &pipelines,
             current_input_buffer,
+            &gpu_draw_count_buffer.buffer,
             &indirect_parameters_buffers,
             &indirect_parameters_build_jobs,
         );
@@ -3109,6 +3119,7 @@ fn create_build_indirect_parameters_bind_groups(
     pipeline_cache: &PipelineCache,
     pipelines: &PreprocessPipelines,
     current_input_buffer: &Buffer,
+    gpu_draw_count_buffer: &Buffer,
     indirect_parameters_buffers: &IndirectParametersBuffers,
     indirect_parameters_build_jobs: &IndirectParametersBuildJobs,
 ) {
@@ -3190,6 +3201,9 @@ fn create_build_indirect_parameters_bind_groups(
                                     1,
                                     indexed_indirect_parameters_metadata_buffer.as_entire_binding(),
                                 ),
+                                // @group(0) @binding(2) var<storage>
+                                // gpu_draw_counts: array<u32>;
+                                (2, gpu_draw_count_buffer.as_entire_binding()),
                                 // @group(0) @binding(3) var<storage,
                                 // read_write> indirect_batch_sets:
                                 // array<IndirectBatchSet>;
@@ -3269,6 +3283,9 @@ fn create_build_indirect_parameters_bind_groups(
                                         ),
                                     },
                                 ),
+                                // @group(0) @binding(2) var<storage>
+                                // gpu_draw_counts: array<u32>;
+                                (2, gpu_draw_count_buffer.as_entire_binding()),
                                 // @group(0) @binding(3) var<storage,
                                 // read_write> indirect_batch_sets:
                                 // array<IndirectBatchSet>;

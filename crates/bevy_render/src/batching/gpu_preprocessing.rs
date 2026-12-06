@@ -930,6 +930,11 @@ pub struct IndirectParametersMetadata {
     /// The uniform allocation pass sets this value to 0, and the mesh
     /// preprocessing shader increments it as it culls mesh instances.
     pub late_instance_count: u32,
+
+    /// The view's `GpuDrawCountViewOffset`, written by the mesh preprocessing
+    /// shader; the indirect parameter building shader adds it to an
+    /// instance-mode `GpuDrawCount` word.
+    pub gpu_draw_count_offset: u32,
 }
 
 /// A structure, shared between CPU and GPU, that holds the number of on-GPU

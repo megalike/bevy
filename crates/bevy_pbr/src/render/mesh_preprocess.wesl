@@ -187,6 +187,8 @@ fn main(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
 @if(INDIRECT && !LATE_PHASE)
     if (instance_index == 0u) || (work_items[instance_index - 1].output_or_indirect_parameters_index != indirect_parameters_index) {
         indirect_parameters_metadata[indirect_parameters_index].mesh_index = input_index;
+        indirect_parameters_metadata[indirect_parameters_index].gpu_draw_count_offset =
+            view.gpu_draw_count_offset;
     }
 
 @if(!INDIRECT)
@@ -392,7 +394,13 @@ fn main(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
     output[mesh_output_index].current_skin_index = current_input[input_index].current_skin_index;
     output[mesh_output_index].material_and_lightmap_bind_group_slot =
         current_input[input_index].material_and_lightmap_bind_group_slot;
-    output[mesh_output_index].tag = current_input[input_index].tag;
+    // An instance-mode `GpuDrawCount` entity's tag gets the view's offset, as
+    // its draw count word does in `build_indirect_params.wesl`.
+    var tag = current_input[input_index].tag;
+    if ((current_input[input_index].gpu_draw_count & 0x80000000u) != 0u) {
+        tag += view.gpu_draw_count_offset;
+    }
+    output[mesh_output_index].tag = tag;
     output[mesh_output_index].morph_descriptor_index = current_input[input_index].morph_descriptor_index;
     output[mesh_output_index].metadata_index = current_input[input_index].metadata_index;
 }
