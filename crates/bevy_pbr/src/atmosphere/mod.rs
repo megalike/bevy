@@ -39,6 +39,7 @@
 mod environment;
 pub(crate) mod node;
 pub mod resources;
+mod reuse;
 
 use bevy_app::{App, Plugin};
 use bevy_asset::{embedded_asset, AssetId};
@@ -50,7 +51,7 @@ use bevy_core_pipeline::{
 use bevy_ecs::{
     component::Component,
     entity::Entity,
-    query::{Changed, With},
+    query::{Changed, Or, With},
     schedule::IntoScheduleConfigs,
     system::{Commands, Query},
 };
@@ -83,6 +84,9 @@ use node::{atmosphere_luts, render_sky};
 use resources::{
     prepare_atmosphere_transforms, prepare_atmosphere_uniforms, queue_render_sky_pipelines,
     AtmosphereTransforms, GpuAtmosphere, RenderSkyBindGroupLayouts,
+};
+use reuse::{
+    prepare_atmosphere_table_work, AtmosphereReuseTables, AtmosphereTableCache, AtmosphereTableWork,
 };
 use tracing::warn;
 
@@ -160,6 +164,7 @@ impl Plugin for AtmospherePlugin {
         }
 
         render_app
+            .init_resource::<AtmosphereTableCache>()
             .insert_resource(AtmosphereBindGroupLayouts::new())
             .init_gpu_resource::<RenderSkyBindGroupLayouts>()
             .init_gpu_resource::<AtmosphereSampler>()
@@ -186,6 +191,9 @@ impl Plugin for AtmospherePlugin {
                     prepare_atmosphere_transforms.in_set(RenderSystems::PrepareResources),
                     prepare_atmosphere_bind_groups.in_set(RenderSystems::PrepareBindGroups),
                     prepare_atmosphere_buffers.in_set(RenderSystems::PrepareResources),
+                    prepare_atmosphere_table_work
+                        .in_set(RenderSystems::PrepareResources)
+                        .after(prepare_atmosphere_textures),
                 ),
             )
             .add_systems(
@@ -209,13 +217,27 @@ pub fn extract_atmosphere(
     mut commands: Commands,
     atmosphere_entities: Extract<Query<(Entity, &Atmosphere, &GlobalTransform)>>,
     cameras: Extract<
-        Query<(RenderEntity, Option<&AtmosphereSettings>, &GlobalTransform), With<Camera3d>>,
+        Query<
+            (
+                Entity,
+                RenderEntity,
+                Option<&AtmosphereSettings>,
+                &GlobalTransform,
+            ),
+            With<Camera3d>,
+        >,
     >,
+    changed_atmospheres: Extract<
+        Query<(), (With<Atmosphere>, Or<(Changed<Atmosphere>, Changed<GlobalTransform>)>)>,
+    >,
+    changed_settings: Extract<Query<(), (With<Camera3d>, Changed<AtmosphereSettings>)>>,
 ) {
+    // MPS (`reuse_tables`): Bevy's change detection tells when the planet, medium or settings changed.
+    let atmospheres_changed = !changed_atmospheres.is_empty();
     let candidates: Vec<(Entity, &Atmosphere, &GlobalTransform)> =
         atmosphere_entities.iter().collect();
 
-    for (render_entity, settings, cam_global) in &cameras {
+    for (main_entity, render_entity, settings, cam_global) in &cameras {
         // Remove any stale render-world state when AtmosphereSettings is removed or candidates is empty
         let (Some(settings), false) = (settings, candidates.is_empty()) else {
             commands.entity(render_entity).try_remove::<(
@@ -227,6 +249,8 @@ pub fn extract_atmosphere(
                 RenderSkyPipelineId,
                 AtmosphereBindGroups,
                 AtmosphereBuffer,
+                AtmosphereReuseTables,
+                AtmosphereTableWork,
             )>();
             continue;
         };
@@ -261,6 +285,18 @@ pub fn extract_atmosphere(
         commands
             .entity(render_entity)
             .insert(GpuAtmosphereSettings::from(settings.clone()));
+        if settings.reuse_tables {
+            commands
+                .entity(render_entity)
+                .insert(AtmosphereReuseTables {
+                    inputs_changed: atmospheres_changed
+                        || changed_settings.contains(main_entity),
+                });
+        } else {
+            commands
+                .entity(render_entity)
+                .try_remove::<(AtmosphereReuseTables, AtmosphereTableWork)>();
+        }
     }
 }
 
@@ -377,6 +413,12 @@ pub struct AtmosphereSettings {
     /// limited to 4096, with its hue kept, to keep it within the range of half-precision render
     /// targets; with the glare off as well, the sky is drawn as without these settings.
     pub sun_highlight_knee: f32,
+
+    /// MPS: when `true`, the view-independent tables are reused (see `reuse.rs`): transmittance and
+    /// multiscattering only when the planet, medium or settings changed; the sky-view table also when the sun
+    /// turned or the camera climbed past a small step; the aerial-view table still every frame. `false` (default)
+    /// recomputes all four every frame, as Bevy does.
+    pub reuse_tables: bool,
 }
 
 impl Default for AtmosphereSettings {
@@ -398,6 +440,7 @@ impl Default for AtmosphereSettings {
             sun_glare_wide: 5.0,
             sun_glare_fade_deg: Vec2::new(30.0, 40.0),
             sun_highlight_knee: 0.0,
+            reuse_tables: false,
         }
     }
 }
