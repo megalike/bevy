@@ -17,6 +17,7 @@ use super::{
         AtmosphereBindGroups, AtmosphereLutPipelines, AtmosphereTransformsOffset,
         RenderSkyPipelineId,
     },
+    reuse::AtmosphereTableWork,
     GpuAtmosphereSettings,
 };
 
@@ -29,6 +30,7 @@ pub fn atmosphere_luts(
         &AtmosphereTransformsOffset,
         &ViewUniformOffset,
         &ViewLightsUniformOffset,
+        Option<&AtmosphereTableWork>,
     )>,
     pipelines: Res<AtmosphereLutPipelines>,
     pipeline_cache: Res<PipelineCache>,
@@ -42,6 +44,7 @@ pub fn atmosphere_luts(
         atmosphere_transforms_offset,
         view_uniforms_offset,
         lights_uniforms_offset,
+        work,
     ) = view.into_inner();
 
     let (
@@ -58,6 +61,10 @@ pub fn atmosphere_luts(
     else {
         return;
     };
+
+    // MPS: with `reuse_tables`, the view-independent tables only when `reuse.rs` asks; aerial every 2nd frame.
+    let (do_fixed, do_sky, do_aerial) =
+        work.map_or((true, true, true), |w| (w.fixed, w.sky, w.aerial));
 
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
@@ -77,70 +84,76 @@ pub fn atmosphere_luts(
         compute_pass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
     }
 
-    // Transmittance LUT
+    // Transmittance and multiscattering LUTs
 
-    luts_pass.set_pipeline(transmittance_lut_pipeline);
-    luts_pass.set_bind_group(
-        0,
-        &bind_groups.transmittance_lut,
-        &[
-            atmosphere_uniforms_offset.index(),
-            settings_uniforms_offset.index(),
-        ],
-    );
+    if do_fixed {
+        luts_pass.set_pipeline(transmittance_lut_pipeline);
+        luts_pass.set_bind_group(
+            0,
+            &bind_groups.transmittance_lut,
+            &[
+                atmosphere_uniforms_offset.index(),
+                settings_uniforms_offset.index(),
+            ],
+        );
 
-    dispatch_2d(&mut luts_pass, settings.transmittance_lut_size);
+        dispatch_2d(&mut luts_pass, settings.transmittance_lut_size);
 
-    // Multiscattering LUT
+        // Multiscattering LUT
 
-    luts_pass.set_pipeline(multiscattering_lut_pipeline);
-    luts_pass.set_bind_group(
-        0,
-        &bind_groups.multiscattering_lut,
-        &[
-            atmosphere_uniforms_offset.index(),
-            settings_uniforms_offset.index(),
-        ],
-    );
+        luts_pass.set_pipeline(multiscattering_lut_pipeline);
+        luts_pass.set_bind_group(
+            0,
+            &bind_groups.multiscattering_lut,
+            &[
+                atmosphere_uniforms_offset.index(),
+                settings_uniforms_offset.index(),
+            ],
+        );
 
-    luts_pass.dispatch_workgroups(
-        settings.multiscattering_lut_size.x,
-        settings.multiscattering_lut_size.y,
-        1,
-    );
+        luts_pass.dispatch_workgroups(
+            settings.multiscattering_lut_size.x,
+            settings.multiscattering_lut_size.y,
+            1,
+        );
+    }
 
     // Sky View LUT
 
-    luts_pass.set_pipeline(sky_view_lut_pipeline);
-    luts_pass.set_bind_group(
-        0,
-        &bind_groups.sky_view_lut,
-        &[
-            atmosphere_uniforms_offset.index(),
-            settings_uniforms_offset.index(),
-            atmosphere_transforms_offset.index(),
-            view_uniforms_offset.offset,
-            lights_uniforms_offset.offset,
-        ],
-    );
+    if do_sky {
+        luts_pass.set_pipeline(sky_view_lut_pipeline);
+        luts_pass.set_bind_group(
+            0,
+            &bind_groups.sky_view_lut,
+            &[
+                atmosphere_uniforms_offset.index(),
+                settings_uniforms_offset.index(),
+                atmosphere_transforms_offset.index(),
+                view_uniforms_offset.offset,
+                lights_uniforms_offset.offset,
+            ],
+        );
 
-    dispatch_2d(&mut luts_pass, settings.sky_view_lut_size);
+        dispatch_2d(&mut luts_pass, settings.sky_view_lut_size);
+    }
 
     // Aerial View LUT
 
-    luts_pass.set_pipeline(aerial_view_lut_pipeline);
-    luts_pass.set_bind_group(
-        0,
-        &bind_groups.aerial_view_lut,
-        &[
-            atmosphere_uniforms_offset.index(),
-            settings_uniforms_offset.index(),
-            view_uniforms_offset.offset,
-            lights_uniforms_offset.offset,
-        ],
-    );
+    if do_aerial {
+        luts_pass.set_pipeline(aerial_view_lut_pipeline);
+        luts_pass.set_bind_group(
+            0,
+            &bind_groups.aerial_view_lut,
+            &[
+                atmosphere_uniforms_offset.index(),
+                settings_uniforms_offset.index(),
+                view_uniforms_offset.offset,
+                lights_uniforms_offset.offset,
+            ],
+        );
 
-    dispatch_2d(&mut luts_pass, settings.aerial_view_lut_size.xy());
+        dispatch_2d(&mut luts_pass, settings.aerial_view_lut_size.xy());
+    }
     pass_span.end(&mut luts_pass);
 }
 
