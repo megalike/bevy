@@ -116,9 +116,15 @@ fn sky_view_lut_uv_to_zenith_azimuth(r: f32, uv: vec2<f32>) -> vec2<f32> {
 
 // LUT SAMPLING
 
-fn sample_transmittance_lut(r: f32, mu: f32) -> vec3<f32> {
+/// The optical depth from height r to the top of the atmosphere along zenith cos angle mu (the transmittance table
+/// stores optical depth).
+fn sample_optical_depth_lut(r: f32, mu: f32) -> vec3<f32> {
     let uv = transmittance_lut_r_mu_to_uv(atmosphere, r, mu);
     return textureSampleLevel(transmittance_lut, atmosphere_lut_sampler, uv, 0.0).rgb;
+}
+
+fn sample_transmittance_lut(r: f32, mu: f32) -> vec3<f32> {
+    return exp(-sample_optical_depth_lut(r, mu));
 }
 
 fn sample_multiscattering_lut(r: f32, mu: f32) -> vec3<f32> {
@@ -499,6 +505,9 @@ fn raymarch_atmosphere(
 
         result.transmittance *= sample_transmittance;
         if all(result.transmittance < vec3(0.001)) {
+            // Nothing behind shows any more; a transmittance left at 0.001 would let the sun's disc (a million
+            // times the sky) through a medium that hides it.
+            result.transmittance = vec3(0.0);
             break;
         }
     }

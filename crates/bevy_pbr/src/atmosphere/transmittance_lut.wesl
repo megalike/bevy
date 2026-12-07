@@ -20,9 +20,10 @@ fn main(@builtin(global_invocation_id) idx: vec3<u32>) {
 
     // compute the optical depth from view height r to the top atmosphere boundary
     let optical_depth = ray_optical_depth(r_mu.x, r_mu.y, settings.transmittance_lut_samples);
-    let transmittance = exp(-optical_depth);
 
-    textureStore(transmittance_lut_out, idx.xy, vec4(transmittance, 1.0));
+    // The table stores the optical depth, not exp(-optical_depth): in a dense medium the transmittance of a slant ray
+    // falls below the half-float range (optical depth above about 16.6) and a ratio of two such values is 0/0.
+    textureStore(transmittance_lut_out, idx.xy, vec4(optical_depth, 1.0));
 }
 
 /// Compute the optical depth of the atmosphere from the ground to the top atmosphere boundary
