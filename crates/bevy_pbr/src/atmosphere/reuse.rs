@@ -22,10 +22,14 @@ use bevy_ecs::{
     system::{Commands, Query, Res, ResMut},
 };
 use bevy_math::Vec3;
-use bevy_render::{render_asset::RenderAssets, render_resource::TextureId, view::ExtractedView};
+use bevy_render::{
+    render_asset::RenderAssets,
+    render_resource::{PipelineCache, TextureId},
+    view::ExtractedView,
+};
 
 use super::{
-    resources::{AtmosphereTextures, GpuAtmosphere},
+    resources::{AtmosphereLutPipelines, AtmosphereTextures, GpuAtmosphere},
     ExtractedAtmosphere,
 };
 use crate::{ExtractedDirectionalLight, GpuScatteringMedium};
@@ -84,9 +88,24 @@ pub(super) fn prepare_atmosphere_table_work(
     )>,
     lights: Query<&ExtractedDirectionalLight>,
     gpu_media: Res<RenderAssets<GpuScatteringMedium>>,
+    pipeline_cache: Res<PipelineCache>,
+    pipelines: Option<Res<AtmosphereLutPipelines>>,
     mut cache: ResMut<AtmosphereTableCache>,
     mut commands: Commands,
 ) {
+    // The tables node draws nothing until its four pipelines are compiled (the first frames of a process); a table
+    // recorded as computed in such a frame would stay empty (a black sky) until its inputs change. Record nothing then.
+    let pipelines_ready = pipelines.is_some_and(|p| {
+        [p.transmittance_lut, p.multiscattering_lut, p.sky_view_lut, p.aerial_view_lut]
+            .into_iter()
+            .all(|id| pipeline_cache.get_compute_pipeline(id).is_some())
+    });
+    if !pipelines_ready {
+        for (entity, ..) in &views {
+            commands.entity(entity).insert(AtmosphereTableWork { fixed: true, sky: true, aerial: true });
+        }
+        return;
+    }
     let suns: Vec<Sun> = lights
         .iter()
         .map(|light| Sun {
