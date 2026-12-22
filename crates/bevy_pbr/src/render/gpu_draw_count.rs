@@ -21,7 +21,7 @@ use bevy_render::{
 };
 
 /// The number of `u32` words in the [`GpuDrawCountBuffer`].
-pub const GPU_DRAW_COUNT_WORDS: u32 = 2048;
+pub const GPU_DRAW_COUNT_WORDS: u32 = 4096;
 
 /// The bit of [`GpuDrawCount::word`] that selects the instance mode (see
 /// [`GpuDrawCount::instances`]).
