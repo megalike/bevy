@@ -552,6 +552,14 @@ pub struct ColorGradingGlobal {
     /// Values above 1.0 increase saturation.
     pub post_saturation: f32,
 
+    /// MPS: the scale of the offset that [`Tonemapping::KhronosPbrNeutral`] subtracts from dark colors, together with
+    /// the level where that offset is reached.
+    ///
+    /// The offset stands for the 4 % mirror of the surroundings on a surface in full light, so in a scene that is lit
+    /// (and exposed) to a share of that light it is the same share. The default 1.0 is the Khronos specification; 0.0
+    /// is not allowed.
+    pub toe: f32,
+
     /// The luminance (brightness) ranges that are considered part of the
     /// "midtones" of the image.
     ///
@@ -577,6 +585,7 @@ pub struct ColorGradingUniform {
     pub exposure: f32,
     pub hue: f32,
     pub post_saturation: f32,
+    pub toe: f32,
 }
 
 /// A section of color grading values that can be selectively applied to
@@ -644,6 +653,7 @@ impl Default for ColorGradingGlobal {
             tint: 0.0,
             hue: 0.0,
             post_saturation: 1.0,
+            toe: 1.0,
             midtones_range: 0.2..0.7,
         }
     }
@@ -896,6 +906,7 @@ impl From<ColorGrading> for ColorGradingUniform {
             exposure: component.global.exposure,
             hue: component.global.hue,
             post_saturation: component.global.post_saturation,
+            toe: component.global.toe,
         }
     }
 }

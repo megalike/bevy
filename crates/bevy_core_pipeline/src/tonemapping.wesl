@@ -255,7 +255,8 @@ fn rgb_to_srgb_simple(color: vec3<f32>) -> vec3<f32> {
 /// PBR Neutral tone mapping
 /// https://github.com/KhronosGroup/ToneMapping/blob/main/PBR_Neutral/pbrNeutral.glsl
 /// Adapted under Apache 2.0, per https://github.com/KhronosGroup/ToneMapping/tree/main/LICENSES
-fn tonemapping_pbr_neutral(color_in: vec3<f32>) -> vec3<f32> {
+// MPS: `toe` scales the offset and the level it is reached at, 1.0: the specification.
+fn tonemapping_pbr_neutral(color_in: vec3<f32>, toe: f32) -> vec3<f32> {
     // Parameter controlling when highlight compression starts
     // (`K_s` in specification)
     const start_compression: f32 = 0.8 - 0.04;
@@ -269,7 +270,7 @@ fn tonemapping_pbr_neutral(color_in: vec3<f32>) -> vec3<f32> {
 
     // The amount that the "toe" adjustment reduces the color
     // `f` in the specification equation
-    let offset = select(0.04, min_channel - 6.25 * min_channel * min_channel, min_channel < 0.08);
+    let offset = select(0.04 * toe, min_channel - 6.25 / toe * min_channel * min_channel, min_channel < 0.08 * toe);
 
     // The original color, minus the "toe" reduction
     // `c_in - f` in the specification equation
@@ -418,7 +419,7 @@ fn tone_mapping(in: vec4<f32>, in_color_grading: ColorGrading) -> vec4<f32> {
 } @elif(TONEMAP_METHOD_BLENDER_FILMIC) {
     color = sample_blender_filmic_lut(color.rgb);
 } @elif(TONEMAP_METHOD_PBR_NEUTRAL) {
-    color = tonemapping_pbr_neutral(color.rgb);
+    color = tonemapping_pbr_neutral(color.rgb, color_grading.toe);
 }
 
     // Perceptual post tonemapping grading

@@ -35,6 +35,8 @@ struct ColorGrading {
     exposure: f32,
     hue: f32,
     post_saturation: f32,
+    // MPS: `ColorGradingGlobal::toe`.
+    toe: f32,
 }
 
 struct View {
