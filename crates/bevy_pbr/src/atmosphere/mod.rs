@@ -52,7 +52,7 @@ use bevy_ecs::{
     component::Component,
     entity::Entity,
     query::{Changed, Or, With},
-    schedule::IntoScheduleConfigs,
+    schedule::{IntoScheduleConfigs, SystemSet},
     system::{Commands, Query},
 };
 use bevy_light::{atmosphere::ScatteringMedium, Atmosphere};
@@ -81,13 +81,13 @@ use environment::{
     prepare_atmosphere_probe_bind_groups, prepare_probe_textures, AtmosphereEnvironmentMap,
 };
 use node::{atmosphere_luts, render_sky};
+pub use resources::AtmosphereTextures;
+pub use reuse::AtmosphereTableWork;
 use resources::{
     prepare_atmosphere_transforms, prepare_atmosphere_uniforms, queue_render_sky_pipelines,
     AtmosphereTransforms, GpuAtmosphere, RenderSkyBindGroupLayouts,
 };
-use reuse::{
-    prepare_atmosphere_table_work, AtmosphereReuseTables, AtmosphereTableCache, AtmosphereTableWork,
-};
+use reuse::{prepare_atmosphere_table_work, AtmosphereReuseTables, AtmosphereTableCache};
 use tracing::warn;
 
 use crate::resources::prepare_atmosphere_buffers;
@@ -95,8 +95,16 @@ use crate::resources::prepare_atmosphere_buffers;
 use self::resources::{
     prepare_atmosphere_bind_groups, prepare_atmosphere_textures, AtmosphereBindGroupLayouts,
     AtmosphereBindGroups, AtmosphereBuffer, AtmosphereLutPipelines, AtmosphereSampler,
-    AtmosphereTextures, AtmosphereTransformsOffset, RenderSkyPipelineId,
+    AtmosphereTransformsOffset, RenderSkyPipelineId,
 };
+
+/// MPS: the atmosphere's two passes of a view, so that a pass of ours can stand between them and
+/// change the aerial-view table ([`AtmosphereTextures`]) in the frames that computed it ([`AtmosphereTableWork`]).
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum AtmosphereSystems {
+    Tables,
+    Sky,
+}
 
 #[doc(hidden)]
 pub struct AtmospherePlugin;
@@ -199,11 +207,15 @@ impl Plugin for AtmospherePlugin {
             .add_systems(
                 Core3d,
                 (
-                    (atmosphere_luts, atmosphere_environment)
+                    (
+                        atmosphere_luts.in_set(AtmosphereSystems::Tables),
+                        atmosphere_environment,
+                    )
                         .chain()
                         .after(Core3dSystems::Prepass)
                         .before(Core3dSystems::MainPass),
                     render_sky
+                        .in_set(AtmosphereSystems::Sky)
                         .after(main_opaque_pass_3d)
                         .before(main_transparent_pass_3d),
                 ),
